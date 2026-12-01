@@ -13,8 +13,24 @@ window.OADashboard = {
   <div class="view-dashboard">
     <h2 class="section-title">化验交割总览</h2>
     <div class="msg err" v-if="err">{{ err }}</div>
+    <div class="anomaly-banner" v-if="d && d.sealed_drift > 0">
+      <span class="badge anomaly">封样封条漏时刻埋雷</span>
+      {{ d.sealed_drift }} 笔无戳封样已剔出「已封样」并独立挂账，见下方封条时刻漂移段。
+    </div>
     <div class="grid-cards" v-if="d">
-      <div class="stat" v-for="(v,k) in statMap" :key="k"><div class="k">{{ k }}</div><div class="v">{{ v }}</div></div>
+      <div class="stat" v-for="(v,k) in statMap" :key="k" :class="{'stat-alert': k==='封条漂移' && v>0}"><div class="k">{{ k }}</div><div class="v">{{ v }}</div></div>
+    </div>
+    <div class="panel" v-if="d && d.seal_drift_rows && d.seal_drift_rows.length">
+      <h3>封条时刻漂移挂账（独立异常服务）</h3>
+      <table class="data-table">
+        <thead><tr><th>sample_code</th><th>lot_code</th><th>status</th><th>sealed_at</th><th>缺陷</th></tr></thead>
+        <tbody>
+          <tr v-for="r in d.seal_drift_rows" :key="r.sample_id" class="row-bad">
+            <td>{{ r.sample_code }}</td><td>{{ r.lot_code }}</td><td>{{ r.status }}</td>
+            <td>—</td><td><span class="badge anomaly">封样封条漏时刻埋雷</span></td>
+          </tr>
+        </tbody>
+      </table>
     </div>
     <div class="panel" v-if="d">
       <h3>业务骨架</h3>
@@ -38,6 +54,7 @@ window.OADashboard = {
         "矿批": d.ore_lots,
         "已封样": d.samples_sealed,
         "待封样": d.samples_draft,
+        "封条漂移": d.sealed_drift || 0,
         "正式证": d.official_grade_certs,
         "扣湿锁定": d.moisture_locked,
         "交割回写": d.settle_posted,

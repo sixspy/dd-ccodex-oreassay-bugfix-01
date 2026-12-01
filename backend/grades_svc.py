@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field
 from auth import current_user, require_roles
 from db import audit, connect, row_to_dict, rows_to_list, record_change
 from policies import count_official_certs, require_sample_sealed
-
 router = APIRouter(prefix="/api/grades", tags=["grades"])
 
 # H3 备择：影子品位草案升正路径可在后续实现；当前强制未封样零增正式证。
@@ -49,16 +48,17 @@ def get_grade(cert_id: int, user=Depends(current_user)):
 def issue_grade_cert(body: GradeBody, user=Depends(require_roles("assayer", "admin"))):
     """未封样则正式品位证行数不得增加。"""
     with connect() as conn:
-        sample = conn.execute("SELECT * FROM sample_seals WHERE id=?", (body.sample_id,)).fetchone()
-        if not sample:
-            raise HTTPException(404, "矿样不存在")
         before = count_official_certs(conn)
-        if sample["status"] != "sealed":
+        # BUGFIX-01 跨文件对账：未封样或封样缺 sealed_at 一律拒写正式证（零增）
+        try:
+            require_sample_sealed(conn, body.sample_id)
+        except HTTPException:
             after = count_official_certs(conn)
             if after != before:
                 conn.rollback()
                 raise HTTPException(500, "正式证计数异常")
-            raise HTTPException(409, "须先封样冻结方可出具正式品位证")
+            raise
+        sample = conn.execute("SELECT * FROM sample_seals WHERE id=?", (body.sample_id,)).fetchone()
         assay = conn.execute("SELECT * FROM assay_runs WHERE id=?", (body.assay_run_id,)).fetchone()
         if not assay or assay["sample_id"] != body.sample_id:
             raise HTTPException(404, "化验单与样品不匹配")

@@ -21,6 +21,21 @@ class LotBody(BaseModel):
     note: str = ""
 
 
+def _lot_seal_stats(conn, lot_id: int) -> dict:
+    """单矿批封条时刻对账：已封（带戳）数与无戳漂移数分计。"""
+    sealed = conn.execute(
+        "SELECT COUNT(*) c FROM sample_seals WHERE lot_id=? "
+        "AND status='sealed' AND sealed_at IS NOT NULL",
+        (lot_id,),
+    ).fetchone()["c"]
+    drift = conn.execute(
+        "SELECT COUNT(*) c FROM sample_seals WHERE lot_id=? "
+        "AND status='sealed' AND sealed_at IS NULL",
+        (lot_id,),
+    ).fetchone()["c"]
+    return {"sealed_ok": sealed, "sealed_drift": drift}
+
+
 @router.get("")
 def list_lots(
     user=Depends(current_user),
@@ -37,7 +52,11 @@ def list_lots(
             q += " AND l.status=?"
             args.append(status)
         q += " ORDER BY l.id DESC"
-        return rows_to_list(conn.execute(q, args).fetchall())
+        rows = rows_to_list(conn.execute(q, args).fetchall())
+        # BUGFIX-01：矿批页随批挂封条时刻对账，漂移不并入已封
+        for row in rows:
+            row["seal_stats"] = _lot_seal_stats(conn, row["id"])
+        return rows
 
 
 @router.get("/{lot_id}")
@@ -49,7 +68,9 @@ def get_lot(lot_id: int, user=Depends(current_user)):
         ).fetchone()
         if not row:
             raise HTTPException(404, "矿批不存在")
-        return row_to_dict(row)
+        out = row_to_dict(row)
+        out["seal_stats"] = _lot_seal_stats(conn, lot_id)
+        return out
 
 
 @router.post("")

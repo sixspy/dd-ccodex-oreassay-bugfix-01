@@ -1,0 +1,7 @@
+# 测试与运行产物
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/test_*.db
+data/test_seal_ts_*.db

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
 
+from anomaly_svc import seal_timestamp_drift
 from auth import current_user
 from db import connect, rows_to_list
 
@@ -20,7 +21,8 @@ def timeline(user=Depends(current_user), limit: int = Query(100, le=500)):
         audits = rows_to_list(
             conn.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         )
-        return {"changes": changes, "audits": audits}
+        # BUGFIX-01：漂移挂账段独立分栏，沿革不得把无时刻封样当已封齐套
+        return {"changes": changes, "audits": audits, "seal_drift": seal_timestamp_drift(conn)}
 
 
 @router.get("/entity/{entity_type}/{entity_id}")

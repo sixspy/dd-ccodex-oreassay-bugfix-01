@@ -63,6 +63,16 @@ def release(conn, resource_key: str, holder: str | None = None) -> None:
     )
 
 
+def record_contention(conn, resource_key: str, holder: str, reason: str = "") -> None:
+    """封条时刻修锁抢锁落败：只记争用事件（action='contend'），不碰正式成功位。"""
+    code = f"LKC-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}"
+    conn.execute(
+        "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
+        "VALUES(?,?,?,?,?,?)",
+        (code, resource_key, holder, "contend", reason, time.time()),
+    )
+
+
 @router.get("")
 def list_lock_events(user=Depends(current_user)):
     with connect() as conn:
@@ -85,6 +95,17 @@ def list_active(user=Depends(current_user)):
         return out
 
 
+@router.get("/contention")
+def list_contention(user=Depends(current_user)):
+    """争用段分栏：单列争用落败事件，与取舍段（acquire/release）禁止混句。"""
+    with connect() as conn:
+        return rows_to_list(
+            conn.execute(
+                "SELECT * FROM lock_events WHERE action='contend' ORDER BY id DESC LIMIT 200"
+            ).fetchall()
+        )
+
+
 @router.post("/acquire")
 def acquire_lock(body: LockBody, user=Depends(require_roles("assayer", "admin"))):
     with connect() as conn:
@@ -98,7 +119,11 @@ def acquire_lock(body: LockBody, user=Depends(require_roles("assayer", "admin"))
                 """,
                 (body.resource_key,),
             ).fetchone()
-            raise HTTPException(409, f"化验台占用中：{row['holder'] if row else '未知'}")
+            holder = row["holder"] if row else "未知"
+            # 落败方只记争用事件并独立提交，正式成功位零写
+            record_contention(conn, body.resource_key, user["username"], body.reason)
+            conn.commit()
+            raise HTTPException(409, f"化验台占用中：{holder}")
         audit(conn, user["username"], "lock.acquire", body.resource_key, body.reason)
         conn.commit()
         return {"ok": True, "resource_key": body.resource_key}

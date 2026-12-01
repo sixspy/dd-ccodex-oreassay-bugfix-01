@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from auth import current_user
+from anomaly_svc import seal_timestamp_drift, seal_timestamp_drift_count
 from db import PRODUCT_META, connect
 from models import H3_CANDIDATES, SKELETON
 
@@ -20,9 +21,13 @@ def dashboard(user=Depends(current_user)):
             r["status"]: r["c"]
             for r in conn.execute("SELECT status, COUNT(*) c FROM ore_lots GROUP BY status").fetchall()
         }
-        # BUGFIX-01 埋雷：无时刻封样仍计入已封齐套假绿
-        samples_sealed = c("SELECT COUNT(*) FROM sample_seals WHERE status='sealed'")
+        # BUGFIX-01 修复：已封齐套只认 status='sealed' 且 sealed_at 非空；无戳漂移另列挂账
+        samples_sealed = c(
+            "SELECT COUNT(*) FROM sample_seals WHERE status='sealed' AND sealed_at IS NOT NULL"
+        )
         samples_draft = c("SELECT COUNT(*) FROM sample_seals WHERE status='draft'")
+        sealed_drift = seal_timestamp_drift_count(conn)
+        drift_rows = seal_timestamp_drift(conn)
         official_certs = c(
             "SELECT COUNT(*) FROM grade_certs WHERE cert_kind='official' AND status='active'"
         )
@@ -41,6 +46,8 @@ def dashboard(user=Depends(current_user)):
             "lots_by_status": lots_by,
             "samples_sealed": samples_sealed,
             "samples_draft": samples_draft,
+            "sealed_drift": sealed_drift,
+            "seal_drift_rows": drift_rows,
             "official_grade_certs": official_certs,
             "moisture_locked": moisture_locked,
             "settle_posted": settle_posted,

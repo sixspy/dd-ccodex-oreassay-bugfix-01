@@ -18,6 +18,8 @@ window.OAAssays = {
       finally { this.loading = false; }
     },
     rowClass(row) {
+      // BUGFIX-01：化验样对应封样若缺 sealed_at，化验页同步红灯，禁止假绿流转
+      if (row.seal_drift) return "row-bad";
       const s = row.status;
       if (s === "sealed" || s === "locked" || s === "posted" || s === "released") return "row-ok";
       if (s === "draft" || s === "open" || s === "running") return "row-warn";
@@ -35,19 +37,25 @@ window.OAAssays = {
     <p class="hint" v-if="loading">加载中…</p>
     <div class="table-wrap" v-else>
       <table class="data-table">
-        <thead><tr><th>code</th><th>sample_code</th><th>status</th><th>cu_pct</th><th>fe_pct</th></tr></thead>
+        <thead><tr><th>code</th><th>sample_code</th><th>status</th><th>cu_pct</th><th>fe_pct</th><th>封条对账</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
             <td>{{ row.code }}</td><td>{{ row.sample_code }}</td><td>{{ row.status }}</td><td>{{ row.cu_pct }}</td><td>{{ row.fe_pct }}</td>
+            <td>
+              <span v-if="row.seal_drift" class="badge anomaly">无戳封样·禁出正式证</span>
+              <span v-else-if="row.sample_status === 'sealed'" class="badge ok">封条齐套</span>
+              <span v-else class="muted">—</span>
+            </td>
           </tr>
         </tbody>
       </table>
       <p class="foot" v-if="!filtered.length">暂无记录。</p>
-      <p class="foot">共 {{ filtered.length }} 条 · 接口 /api/assays</p>
+      <p class="foot">共 {{ filtered.length }} 条 · 接口 /api/assays（回带 seal_drift 标记）</p>
     </div>
     <section class="panel help">
       <h3>业务提示</h3>
       <p>矿批取样后须先封样冻结，才能出具正式品位证并回写交割吨位。</p>
+      <p>无 sealed_at 的封样属账实漂移，禁止出具正式品位证，须先补齐封条时刻。</p>
       <p>扣湿锁定后方可交割；交割回写后方可发运放行。</p>
     </section>
   </div>`

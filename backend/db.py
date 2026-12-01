@@ -1,6 +1,7 @@
 """SQLite 初始化与矿业夹具种子。"""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -25,10 +26,33 @@ PRODUCT_META = {
 
 def connect() -> sqlite3.Connection:
     DATA.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+@contextlib.contextmanager
+def immediate_transaction():
+    """封条时刻修锁专用：BEGIN IMMEDIATE 先拿库级保留写锁。
+
+    双会话对打时第二路在事务门口排队，首路提交后其必然读到已封/已持锁态，
+    消灭 check-then-act 竞态；正常提交，异常一律 rollback。
+    """
+    conn = connect()
+    committed = False
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.commit()
+        committed = True
+    except Exception:
+        # 业务方已自行 commit（如争用落败单独落账）时不再回滚
+        if not committed:
+            conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 SCHEMA = """
@@ -64,6 +88,20 @@ CREATE TABLE IF NOT EXISTS sample_seals(
   bench_label TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT ''
 );
+-- BUGFIX-01「封样封条漏时刻埋雷」库级守卫（甲路径：缺时刻整笔拒写）。
+-- 用触发器而非表内 CHECK：夜巡可临时摘守卫复刻守卫上线前的遗留漂移旧账。
+CREATE TRIGGER IF NOT EXISTS trg_sample_seal_ts_insert
+BEFORE INSERT ON sample_seals
+WHEN NEW.status='sealed' AND NEW.sealed_at IS NULL
+BEGIN
+  SELECT RAISE(ABORT, '封样正式态禁止无戳落库: sealed_at 缺失');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_sample_seal_ts_update
+BEFORE UPDATE ON sample_seals
+WHEN NEW.status='sealed' AND NEW.sealed_at IS NULL
+BEGIN
+  SELECT RAISE(ABORT, '封样正式态禁止无戳落库: sealed_at 缺失');
+END;
 CREATE TABLE IF NOT EXISTS lab_benches(
   id INTEGER PRIMARY KEY,
   code TEXT UNIQUE NOT NULL,

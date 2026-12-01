@@ -31,7 +31,8 @@ class AssayResultBody(BaseModel):
 def list_assays(user=Depends(current_user), sample_id: int | None = Query(None)):
     with connect() as conn:
         q = (
-            "SELECT a.*, s.code sample_code, b.name bench_name FROM assay_runs a "
+            "SELECT a.*, s.code sample_code, s.status sample_status, s.sealed_at, "
+            "b.name bench_name FROM assay_runs a "
             "JOIN sample_seals s ON s.id=a.sample_id "
             "LEFT JOIN lab_benches b ON b.id=a.bench_id WHERE 1=1"
         )
@@ -40,7 +41,11 @@ def list_assays(user=Depends(current_user), sample_id: int | None = Query(None))
             q += " AND a.sample_id=?"
             args.append(sample_id)
         q += " ORDER BY a.id DESC"
-        return rows_to_list(conn.execute(q, args).fetchall())
+        rows = rows_to_list(conn.execute(q, args).fetchall())
+        # BUGFIX-01：化验页须点破无戳封样，禁止把账实漂移样当合格在检样
+        for row in rows:
+            row["seal_drift"] = row["sample_status"] == "sealed" and row["sealed_at"] is None
+        return rows
 
 
 @router.get("/{assay_id}")

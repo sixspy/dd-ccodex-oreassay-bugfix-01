@@ -18,11 +18,14 @@ def require_lot_open(conn: sqlite3.Connection, lot_id: int) -> sqlite3.Row:
 
 
 def require_sample_sealed(conn: sqlite3.Connection, sample_id: int) -> sqlite3.Row:
+    """封样正式态须带 sealed_at：无戳的 sealed 是账实漂移，按未封样处置。"""
     row = conn.execute("SELECT * FROM sample_seals WHERE id=?", (sample_id,)).fetchone()
     if not row:
         raise HTTPException(404, "矿样不存在")
     if row["status"] != "sealed":
         raise HTTPException(409, "须先封样冻结方可出具正式品位证")
+    if row["sealed_at"] is None:
+        raise HTTPException(409, "封样缺 sealed_at 封条时刻，账实漂移，禁止出具正式品位证")
     return row
 
 

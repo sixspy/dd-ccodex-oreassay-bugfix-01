@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from assays_svc import router as assays_router
+from anomaly_svc import router as anomaly_router
 from audit_svc import router as audit_router
 from auth import router as auth_router
 from dashboard_svc import router as dashboard_router
@@ -52,6 +53,7 @@ for r in (
     history_router,
     locks_router,
     audit_router,
+    anomaly_router,
     stubs_router,
 ):
     app.include_router(r)
@@ -69,8 +71,14 @@ def health():
     with connect() as conn:
         mines = conn.execute("SELECT COUNT(*) c FROM mines").fetchone()["c"]
         lots = conn.execute("SELECT COUNT(*) c FROM ore_lots").fetchone()["c"]
+        # BUGFIX-01：健康口径只认带戳正式态，漂移单独披露而非混入绿灯
         sealed = conn.execute(
-            "SELECT COUNT(*) c FROM sample_seals WHERE status='sealed'"
+            "SELECT COUNT(*) c FROM sample_seals "
+            "WHERE status='sealed' AND sealed_at IS NOT NULL"
+        ).fetchone()["c"]
+        sealed_drift = conn.execute(
+            "SELECT COUNT(*) c FROM sample_seals "
+            "WHERE status='sealed' AND sealed_at IS NULL"
         ).fetchone()["c"]
         tables = conn.execute(
             "SELECT COUNT(*) c FROM sqlite_master WHERE type='table'"
@@ -84,6 +92,7 @@ def health():
         "mines": mines,
         "ore_lots": lots,
         "sealed_samples": sealed,
+        "sealed_drift": sealed_drift,
         "tables": tables,
         "db": str(DB_PATH),
     }

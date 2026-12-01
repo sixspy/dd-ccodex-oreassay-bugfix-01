@@ -233,6 +233,31 @@ body {
   color: #d4c4b6;
 }
 .badge.stub { border-color: var(--warn); color: #e0b07a; }
+/* BUGFIX-01 封样封条漏时刻埋雷：缺陷假灯样式，禁止借状态色凑绿 */
+.badge.anomaly {
+  border-color: var(--bad, #c45f52);
+  color: #e8a39a;
+  background: rgba(196, 95, 82, 0.12);
+}
+.badge.ok {
+  border-color: #4d9a6a;
+  color: #9fd3b2;
+  background: rgba(77, 154, 106, 0.1);
+}
+.anomaly-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 0.85rem;
+  border: 1px solid rgba(196, 95, 82, 0.55);
+  border-radius: 6px;
+  background: rgba(196, 95, 82, 0.1);
+  color: #e8b4ad;
+  font-size: 0.88rem;
+}
+.stat-alert .v { color: #e88a7e; }
 .stub-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
